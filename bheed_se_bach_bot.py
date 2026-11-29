@@ -25,6 +25,7 @@ Commands:
 
 import asyncio
 import html
+import logging
 import os
 import random
 
@@ -41,6 +42,12 @@ from telegram.ext import (
     Defaults,
 )
 from telegram.helpers import mention_html
+
+logging.basicConfig(
+    format="%(asctime)s - %(name)s - %(levelname)s - %(message)s",
+    level=logging.INFO,
+)
+log = logging.getLogger("bheed")
 
 BOT_TOKEN = os.getenv("BOT_TOKEN")
 
@@ -198,6 +205,7 @@ async def run_game(bot, g):
     except asyncio.CancelledError:
         raise
     except Exception as e:
+        log.exception("Game error")
         await bot.send_message(g.chat_id, f"⚠️ Error aaya, game band: {html.escape(str(e))}")
     finally:
         if games.get(g.chat_id) is g:
@@ -320,6 +328,7 @@ async def announce_winner(bot, g):
 # ---------- handlers ----------
 
 async def cmd_start(update: Update, context: ContextTypes.DEFAULT_TYPE):
+    log.info("/start mila from %s", update.effective_user.id if update.effective_user else "?")
     await update.message.reply_text(RULES + "\n\nMujhe group me add karo aur /newgame likho.")
 
 
@@ -432,6 +441,17 @@ async def on_button(update: Update, context: ContextTypes.DEFAULT_TYPE):
                 g.done.set()
 
 
+async def on_error(update: object, context: ContextTypes.DEFAULT_TYPE):
+    log.error("Error aaya:", exc_info=context.error)
+
+
+async def post_init(app: Application):
+    me = await app.bot.get_me()
+    # Agar pehle webhook laga tha to hata do, warna polling ko updates nahi milte
+    await app.bot.delete_webhook(drop_pending_updates=False)
+    log.info("Bot online hai: @%s (id %s)", me.username, me.id)
+
+
 def main():
     if not BOT_TOKEN:
         raise SystemExit("BOT_TOKEN environment variable set karo.")
@@ -439,6 +459,7 @@ def main():
         Application.builder()
         .token(BOT_TOKEN)
         .defaults(Defaults(parse_mode=ParseMode.HTML))
+        .post_init(post_init)
         .build()
     )
     app.add_handler(CommandHandler("start", cmd_start))
@@ -446,8 +467,9 @@ def main():
     app.add_handler(CommandHandler("newgame", cmd_newgame))
     app.add_handler(CommandHandler("cancel", cmd_cancel))
     app.add_handler(CallbackQueryHandler(on_button))
-    print("Bheed Se Bach bot chal raha hai...")
-    app.run_polling()
+    app.add_error_handler(on_error)
+    print("Bheed Se Bach bot chal raha hai...", flush=True)
+    app.run_polling(allowed_updates=Update.ALL_TYPES)
 
 
 if __name__ == "__main__":
